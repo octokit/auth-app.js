@@ -522,6 +522,79 @@ test("installationId strategy option coalesces concurrent calls with the same op
   ).toBe(2);
 });
 
+test("concurrent installation auth does not coalesce across different appId or baseUrl", async () => {
+  const sandbox = fetchMock
+    .createInstance()
+    .postOnce("https://api.github.com/app/installations/123/access_tokens", {
+      token: "token-app-1",
+      expires_at: "1970-01-01T01:00:00.000Z",
+      permissions: { metadata: "read" },
+      repository_selection: "all",
+    })
+    .postOnce("https://api.github.com/app/installations/123/access_tokens", {
+      token: "token-app-2",
+      expires_at: "1970-01-01T01:00:00.000Z",
+      permissions: { metadata: "read" },
+      repository_selection: "all",
+    })
+    .postOnce(
+      "https://ghes.example.com/api/v3/app/installations/123/access_tokens",
+      {
+        token: "token-ghes-app-1",
+        expires_at: "1970-01-01T01:00:00.000Z",
+        permissions: { metadata: "read" },
+        repository_selection: "all",
+      },
+    );
+
+  const githubRequest = request.defaults({
+    headers: { "user-agent": "test" },
+    request: { fetch: sandbox.fetchHandler },
+  });
+  const ghesRequest = githubRequest.defaults({
+    baseUrl: "https://ghes.example.com/api/v3",
+  });
+
+  const authApp1 = createAppAuth({
+    appId: 1,
+    privateKey: PRIVATE_KEY,
+    installationId: 123,
+    request: githubRequest,
+  });
+  const authApp2 = createAppAuth({
+    appId: 2,
+    privateKey: PRIVATE_KEY,
+    installationId: 123,
+    request: githubRequest,
+  });
+  const authGhesApp1 = createAppAuth({
+    appId: 1,
+    privateKey: PRIVATE_KEY,
+    installationId: 123,
+    request: ghesRequest,
+  });
+
+  const [res1, res2, resGhes] = await Promise.all([
+    authApp1({ type: "installation", refresh: true }),
+    authApp2({ type: "installation", refresh: true }),
+    authGhesApp1({ type: "installation", refresh: true }),
+  ]);
+
+  expect(res1.token).toBe("token-app-1");
+  expect(res2.token).toBe("token-app-2");
+  expect(resGhes.token).toBe("token-ghes-app-1");
+  expect(
+    sandbox.callHistory.calls(
+      "https://api.github.com/app/installations/123/access_tokens",
+    ).length,
+  ).toBe(2);
+  expect(
+    sandbox.callHistory.calls(
+      "https://ghes.example.com/api/v3/app/installations/123/access_tokens",
+    ).length,
+  ).toBe(1);
+});
+
 test("repositoryNames auth option", async () => {
   const matchCreateInstallationAccessToken: RouteMatcher = ({
     options: { body },
