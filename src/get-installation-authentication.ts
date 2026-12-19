@@ -50,7 +50,7 @@ function getInstallationAuthenticationConcurrently(
   options: CacheableInstallationAuthOptions,
   request: RequestInterface,
 ) {
-  const cacheKey = optionsToCacheKey(options);
+  const cacheKey = `${request.endpoint.DEFAULTS.baseUrl}|${state.appId}|${optionsToCacheKey(options)}`;
   if (pendingPromises.has(cacheKey)) {
     return pendingPromises.get(cacheKey)!;
   }
